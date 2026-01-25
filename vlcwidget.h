@@ -1,0 +1,119 @@
+#ifndef VLCWIDGET_H
+#define VLCWIDGET_H
+
+#include <QWidget>
+
+#include "vlckits.h"
+#include "windows.h"
+#include "cframelesswidget.h"
+
+#include <QPushButton>
+#include <QEvent>
+#include <QMouseEvent>
+#include <QKeyEvent>
+#include <QSlider>
+#include <QStringList>
+#include <QLabel>
+#include <QListWidget>
+#include <QRandomGenerator>
+#include <QPainter>
+#include <QMessageBox>
+
+
+class VLCWidget : public CFramelessWidget
+{
+    Q_OBJECT
+
+public:
+    VLCWidget(QWidget *parent = nullptr);
+    ~VLCWidget();
+
+    void mouseDoubleClickEvent(QMouseEvent *event)override;
+    void keyPressEvent(QKeyEvent *event)override;
+
+    bool eventFilter(QObject *obj, QEvent *event) override;
+
+    void playPrevious();
+    void playNext();
+
+    void resizeEvent(QResizeEvent *event) override;
+    void toggleFullscreen();
+
+    void openFile();
+
+//    void initLogo();
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override {
+        if(event->button() == Qt::LeftButton) {
+            dragPosition = event->globalPos() - frameGeometry().topLeft();
+            mousePressed = true;
+        }
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override {
+        if(mousePressed && (event->buttons() & Qt::LeftButton)) {
+            move(event->globalPos() - dragPosition);
+        }
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        Q_UNUSED(event);
+        mousePressed = false;
+    }
+
+    void closeEvent(QCloseEvent *event) override;
+
+
+private slots:
+    void showPlaylist(); // 显示播放列表
+    void togglePlaylistVisibility(); // 切换播放列表可见性
+    void onPlaylistItemDoubleClicked(QListWidgetItem *item); // 双击播放列表项
+
+    void onMediaEndReached(); // 媒体播放结束处理
+
+//    void deleteSelectedItems(); // 删除选中的播放列表项
+    void deleteSelectedItems();
+
+private:
+    qint64 _durationSec = 0;
+
+    QWidget *m_videoWidget;
+    VLCkits * p;
+
+    UINT_PTR m_timerId;
+    QWidget *volumePopup;
+    QPushButton *volumeBtn;
+    QSlider *vslider;
+
+    QPushButton *bt1;
+    QPushButton *bt7;
+    QPushButton *m_minimizeBtn;
+    QPushButton *m_maximizeBtn;
+    QPushButton *m_closeBtn;
+
+
+    QStringList m_mediaList;        // 存储文件路径列表
+    int m_currentIndex = -1;        // 当前播放的索引
+
+    void updateCurrentFileName();   // 更新显示当前文件名的函数
+
+    bool mousePressed;
+    QPoint dragPosition;
+
+    // 播放列表相关
+    QListWidget *m_playlistWidget; // 播放列表控件
+    QPushButton *m_togglePlaylistBtn; // 切换播放列表按钮
+    bool m_playlistVisible; // 播放列表是否可见
+    void updatePlaylist(); // 更新播放列表显示
+    void savePlaylist(); // 保存播放列表到文件
+    void loadPlaylist(); // 从文件加载播放列表
+
+    VLCkits::LoopMode m_currentLoopMode = VLCkits::LoopAll; // 当前循环模式
+    void setLoopMode(VLCkits::LoopMode mode); // 设置循环模式
+    void updateLoopModeDisplay();//更新循环模式
+
+
+
+};
+#endif // VLCWIDGET_H

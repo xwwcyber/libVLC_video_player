@@ -1,0 +1,33 @@
+<RCC>
+    <qresource prefix="/">
+        <file>playctrlBar/audio_open.svg</file>
+        <file>playctrlBar/audio_open_hover.svg</file>
+        <file>playctrlBar/effect.svg</file>
+        <file>playctrlBar/effect_hover.svg</file>
+        <file>playctrlBar/fullscreen.svg</file>
+        <file>playctrlBar/fullscreen_hover.svg</file>
+        <file>playctrlBar/max_hover.svg</file>
+        <file>playctrlBar/next.svg</file>
+        <file>playctrlBar/next_hover.svg</file>
+        <file>playctrlBar/pause.svg</file>
+        <file>playctrlBar/pause_hover.svg</file>
+        <file>playctrlBar/play.svg</file>
+        <file>playctrlBar/play_hover.svg</file>
+        <file>playctrlBar/pre.svg</file>
+        <file>playctrlBar/pre_hover.svg</file>
+        <file>playctrlBar/stop.svg</file>
+        <file>playctrlBar/stop_hover.svg</file>
+        <file>playctrlBar/toolbox.svg</file>
+        <file>playctrlBar/toolbox_hover.svg</file>
+        <file>playctrlBar/openfile_hover.svg</file>
+        <file>playctrlBar/R.jfif</file>
+        <file>playctrlBar/close.svg</file>
+        <file>playctrlBar/min.svg</file>
+        <file>playctrlBar/normal.svg</file>
+        <file>playctrlBar/back.jpg</file>
+        <file>playctrlBar/logo.png</file>
+        <file>playctrlBar/back2.png</file>
+        <file>playctrlBar/background.jpg</file>
+        <file>playctrlBar/back3.jpg</file>
+    </qresource>
+</RCC>

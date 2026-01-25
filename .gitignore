@@ -1,0 +1,16 @@
+# Qt 编译生成的临时文件夹
+build-*/
+debug/
+release/
+
+# Qt Creator 本地用户配置文件
+*.pro.user
+*.pro.user.*
+
+# 临时对象文件
+*.o
+*.obj
+Makefile*
+
+# 可执行文件 (Windows)
+*.exe
