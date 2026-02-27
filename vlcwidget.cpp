@@ -90,6 +90,20 @@ VLCWidget::VLCWidget(QWidget *parent)
     m_videoWidget = new QWidget(this);
     m_videoWidget->setStyleSheet("background-color: #202020;"); // 黑色背景
     m_videoWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    m_videoWidget->setMouseTracking(true);
+    setMouseTracking(true);
+
+    // 全屏自动隐藏定时器
+    m_hideTimer = new QTimer(this);
+    m_hideTimer->setSingleShot(true);
+    m_hideTimer->setInterval(5000);
+    connect(m_hideTimer, &QTimer::timeout, this, [this]() {
+        if (this->isFullScreen()) {
+            m_titleBar->hide();
+            m_controlBar->hide();
+            setCursor(Qt::BlankCursor);
+        }
+    });
 
     bt1 = new QPushButton("打开文件", this);
     bt1->setStyleSheet("QPushButton {"
@@ -163,7 +177,7 @@ VLCWidget::VLCWidget(QWidget *parent)
 
     QSlider *pslider = new QSlider(Qt::Horizontal,this);
     pslider->setValue(0);
-    pslider->setRange(0, 100);
+    pslider->setRange(0, 1000);
     pslider->setEnabled(false);
     pslider->setObjectName("progressSlider");
     // 设置进度条样式
@@ -207,12 +221,15 @@ VLCWidget::VLCWidget(QWidget *parent)
     mainhlayout->addWidget(m_videoWidget,1);
     mainhlayout->addWidget(m_playlistWidget);
 
-    // 添加循环模式标签
-    QLabel *loopLabel = new QLabel(this);
-    loopLabel->setText("列表循环");
-    loopLabel->setObjectName("loopLabel");
-    loopLabel->setFixedWidth(60);
-    loopLabel->setStyleSheet("QLabel { color: white; }");
+    // 循环模式按钮
+    m_loopBtn = new QPushButton("列表循环", this);
+    m_loopBtn->setFixedWidth(60);
+    m_loopBtn->setStyleSheet("QPushButton { background-color: transparent; color: white; border: none; font: bold; }");
+
+    // 倍速按钮
+    m_speedBtn = new QPushButton("1.0x", this);
+    m_speedBtn->setFixedWidth(50);
+    m_speedBtn->setStyleSheet("QPushButton { background-color: transparent; color: white; border: none; font: bold; }");
 
     // 让视频区域也能触发右键菜单
     m_videoWidget->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -234,7 +251,9 @@ VLCWidget::VLCWidget(QWidget *parent)
     hlayout1->addWidget(bt6);//下一个
     hlayout1->addWidget(volumeBtn);//音量进度
     hlayout1->addStretch();
-    hlayout1->addWidget(loopLabel);//播放模式
+    hlayout1->addWidget(m_speedBtn);//倍速按钮
+    hlayout1->addSpacing(10);
+    hlayout1->addWidget(m_loopBtn);//播放模式
     hlayout1->addSpacing(10);
     hlayout1->addWidget(m_togglePlaylistBtn);//播放列表
     hlayout1->addSpacing(10);
@@ -242,12 +261,24 @@ VLCWidget::VLCWidget(QWidget *parent)
     hlayout1->addSpacing(10);
 
     //整体布局
-    vlayout->addLayout(hlayout2);
+    m_titleBar = new QWidget(this);
+    QVBoxLayout *titleLayout = new QVBoxLayout(m_titleBar);
+    titleLayout->setContentsMargins(0, 0, 0, 0);
+    titleLayout->setSpacing(0);
+    titleLayout->addLayout(hlayout2);
+    titleLayout->addWidget(line);
+
+    m_controlBar = new QWidget(this);
+    QVBoxLayout *controlLayout = new QVBoxLayout(m_controlBar);
+    controlLayout->setContentsMargins(0, 0, 0, 0);
+    controlLayout->setSpacing(0);
+    controlLayout->addWidget(pslider);
+    controlLayout->addLayout(hlayout1);
+
+    vlayout->addWidget(m_titleBar);
     vlayout->setSpacing(0);
-    vlayout->addWidget(line);
     vlayout->addLayout(mainhlayout,1);
-    vlayout->addWidget(pslider);//时间进度条
-    vlayout->addLayout(hlayout1);
+    vlayout->addWidget(m_controlBar);
 
 //==============================================================================================
     connect(bt1,&QPushButton::clicked,[=]{
@@ -302,6 +333,55 @@ VLCWidget::VLCWidget(QWidget *parent)
     connect(bt5, &QPushButton::clicked, this, &VLCWidget::playPrevious);  // 上一个
     connect(bt6, &QPushButton::clicked, this, &VLCWidget::playNext);      // 下一个
     connect(bt7, &QPushButton::clicked, this, &VLCWidget::toggleFullscreen);//全屏
+
+    // 倍速按钮点击弹出菜单
+    connect(m_speedBtn, &QPushButton::clicked, this, [this]() {
+        QMenu menu;
+        menu.setStyleSheet("QMenu { background-color: #333; color: white; border: 1px solid #666; }"
+                           "QMenu::item { padding: 5px 25px; }"
+                           "QMenu::item:selected { background-color: #666; }");
+
+        float speeds[] = {0.5f, 1.0f, 1.5f, 2.0f};
+        for (float spd : speeds) {
+            QAction *action = menu.addAction(QString("%1x").arg(spd, 0, 'f', 1));
+            action->setCheckable(true);
+            action->setChecked(qFuzzyCompare(m_currentSpeed, spd));
+            connect(action, &QAction::triggered, this, [this, spd]() {
+                m_currentSpeed = spd;
+                p->setRate(spd);
+                m_speedBtn->setText(QString("%1x").arg(spd, 0, 'f', 1));
+            });
+        }
+
+        QPoint pos = m_speedBtn->mapToGlobal(QPoint(0, -menu.sizeHint().height()));
+        menu.exec(pos);
+    });
+
+    // 循环模式按钮点击弹出菜单
+    connect(m_loopBtn, &QPushButton::clicked, this, [this]() {
+        QMenu menu;
+        menu.setStyleSheet("QMenu { background-color: #333; color: white; border: 1px solid #666; }"
+                           "QMenu::item { padding: 5px 25px; }"
+                           "QMenu::item:selected { background-color: #666; }");
+
+        struct { VLCkits::LoopMode mode; const char *text; } modes[] = {
+            {VLCkits::NoLoop,  "不循环"},
+            {VLCkits::LoopOne, "单曲循环"},
+            {VLCkits::LoopAll, "列表循环"},
+            {VLCkits::Random,  "随机播放"},
+        };
+        for (auto &m : modes) {
+            QAction *action = menu.addAction(m.text);
+            action->setCheckable(true);
+            action->setChecked(m_currentLoopMode == m.mode);
+            connect(action, &QAction::triggered, this, [this, mode = m.mode]() {
+                setLoopMode(mode);
+            });
+        }
+
+        QPoint pos = m_loopBtn->mapToGlobal(QPoint(0, -menu.sizeHint().height()));
+        menu.exec(pos);
+    });
 
     //音量
     connect(vslider, &QSlider::valueChanged, p, &VLCkits::setVolume);
@@ -416,6 +496,20 @@ VLCWidget::VLCWidget(QWidget *parent)
             setLoopMode(VLCkits::Random);
         });
 
+        // 添加播放速度子菜单
+        QMenu *speedMenu = menu.addMenu("播放速度");
+        float speeds[] = {0.5f, 1.0f, 1.5f, 2.0f};
+        for (float spd : speeds) {
+            QAction *spdAction = speedMenu->addAction(QString("%1x").arg(spd, 0, 'f', 1));
+            spdAction->setCheckable(true);
+            spdAction->setChecked(qFuzzyCompare(m_currentSpeed, spd));
+            connect(spdAction, &QAction::triggered, this, [this, spd]() {
+                m_currentSpeed = spd;
+                p->setRate(spd);
+                m_speedBtn->setText(QString("%1x").arg(spd, 0, 'f', 1));
+            });
+        }
+
 
 //        QAction *deleteAction = menu.addAction("删除");
 
@@ -484,6 +578,7 @@ VLCWidget::VLCWidget(QWidget *parent)
 //----------------------------------------------------------------------------------------------
 
     volumeBtn->installEventFilter(this);//添加事件过滤器
+    pslider->installEventFilter(this);//进度条点击跳转
 
     loadPlaylist();//加载播放列表
 
@@ -606,11 +701,17 @@ void VLCWidget::mouseDoubleClickEvent(QMouseEvent *event)
 {
     Q_UNUSED(event);
     if(this->isFullScreen()) {
+        m_hideTimer->stop();
+        setCursor(Qt::ArrowCursor);
         this->showNormal();
-//        bt7->show();
+        m_titleBar->show();
+        m_controlBar->show();
     } else{
         this->showFullScreen();
-//        bt7->hide();
+        m_titleBar->hide();
+        m_controlBar->hide();
+        m_fullscreenEnterTime.start();
+        m_hideTimer->start();
     }
 }
 
@@ -618,7 +719,11 @@ void VLCWidget::mouseDoubleClickEvent(QMouseEvent *event)
 void VLCWidget::keyPressEvent(QKeyEvent *event)
 {
     if(event->key() == Qt::Key_Escape) {
+        m_hideTimer->stop();
+        setCursor(Qt::ArrowCursor);
         this->showNormal();
+        m_titleBar->show();
+        m_controlBar->show();
     }
 }
 
@@ -687,6 +792,20 @@ bool VLCWidget::eventFilter(QObject *obj, QEvent *event)
             return true;
         }
     }
+    // 进度条点击跳转
+    if (obj->objectName() == "progressSlider" && event->type() == QEvent::MouseButtonPress) {
+        QMouseEvent *mouseEvent = static_cast<QMouseEvent*>(event);
+        QSlider *slider = qobject_cast<QSlider*>(obj);
+        if (slider && slider->isEnabled() && mouseEvent->button() == Qt::LeftButton) {
+            int value = QStyle::sliderValueFromPosition(
+                slider->minimum(), slider->maximum(),
+                mouseEvent->x(), slider->width());
+            slider->setValue(value);
+            p->setPosition(value);
+            return false;
+        }
+    }
+
     return QWidget::eventFilter(obj, event);
 }
 
@@ -718,13 +837,17 @@ void VLCWidget::resizeEvent(QResizeEvent *event)
 void VLCWidget::toggleFullscreen()
 {
     if (this->isFullScreen()) {
-        // 如果当前是全屏模式，则退出全屏
+        m_hideTimer->stop();
+        setCursor(Qt::ArrowCursor);
         this->showNormal();
+        m_titleBar->show();
+        m_controlBar->show();
     } else {
-        // 如果当前不是全屏模式，则进入全屏
         this->showFullScreen();
-//        bt7->hide();
-
+        m_titleBar->hide();
+        m_controlBar->hide();
+        m_fullscreenEnterTime.start();
+        m_hideTimer->start();
     }
 }
 
@@ -901,21 +1024,66 @@ void VLCWidget::playPrevious()
         openFile();
         return;
     }
-    m_currentIndex = (m_currentIndex - 1 + m_mediaList.size()) % m_mediaList.size();
+
+    switch (m_currentLoopMode) {
+    case VLCkits::LoopOne:
+        // 单曲循环：重新播放当前
+        break;
+    case VLCkits::Random: {
+        int newIndex;
+        do {
+            newIndex = QRandomGenerator::global()->bounded(m_mediaList.size());
+        } while (newIndex == m_currentIndex && m_mediaList.size() > 1);
+        m_currentIndex = newIndex;
+        break;
+    }
+    case VLCkits::NoLoop:
+        if (m_currentIndex <= 0) return;
+        m_currentIndex--;
+        break;
+    case VLCkits::LoopAll:
+    default:
+        m_currentIndex = (m_currentIndex - 1 + m_mediaList.size()) % m_mediaList.size();
+        break;
+    }
+
     p->open(m_videoWidget, m_mediaList[m_currentIndex]);
     updateCurrentFileName();
-    updatePlaylist(); // 更新播放列表显示
+    updatePlaylist();
 }
 
 void VLCWidget::playNext()
 {
     if (m_mediaList.isEmpty()){
         openFile();
-        return;}
-    m_currentIndex = (m_currentIndex + 1) % m_mediaList.size();
+        return;
+    }
+
+    switch (m_currentLoopMode) {
+    case VLCkits::LoopOne:
+        // 单曲循环：重新播放当前
+        break;
+    case VLCkits::Random: {
+        int newIndex;
+        do {
+            newIndex = QRandomGenerator::global()->bounded(m_mediaList.size());
+        } while (newIndex == m_currentIndex && m_mediaList.size() > 1);
+        m_currentIndex = newIndex;
+        break;
+    }
+    case VLCkits::NoLoop:
+        if (m_currentIndex >= m_mediaList.size() - 1) return;
+        m_currentIndex++;
+        break;
+    case VLCkits::LoopAll:
+    default:
+        m_currentIndex = (m_currentIndex + 1) % m_mediaList.size();
+        break;
+    }
+
     p->open(m_videoWidget, m_mediaList[m_currentIndex]);
     updateCurrentFileName();
-    updatePlaylist(); // 更新播放列表显示
+    updatePlaylist();
 }
 
 void VLCWidget::showPlaylist()
@@ -992,23 +1160,19 @@ void VLCWidget::setLoopMode(VLCkits::LoopMode mode)
 
 void VLCWidget::updateLoopModeDisplay()
 {
-    QLabel *loopLabel = findChild<QLabel*>("loopLabel");
-    if (!loopLabel) return;
-
     switch (m_currentLoopMode) {
     case VLCkits::NoLoop:
-        loopLabel->setText("不循环");
+        m_loopBtn->setText("不循环");
         break;
     case VLCkits::LoopOne:
-        loopLabel->setText("单曲循环");
+        m_loopBtn->setText("单曲循环");
         break;
     case VLCkits::LoopAll:
-        loopLabel->setText("列表循环");
+        m_loopBtn->setText("列表循环");
         break;
     case VLCkits::Random:
-        loopLabel->setText("随机播放");
+        m_loopBtn->setText("随机播放");
         break;
-
     }
 }
 

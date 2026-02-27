@@ -48,7 +48,7 @@ static void processPosition(VLCkits * pkits)
 
     //百分比
     float pos = libvlc_media_player_get_position(pkits->mediaPlayer());
-    pkits->setTimeSliderPos(pos * 100);
+    pkits->setTimeSliderPos(pos * 1000);
 
     // 获取总时长（毫秒）
     libvlc_time_t _totalSec = libvlc_media_player_get_length(pkits->mediaPlayer());
@@ -255,7 +255,22 @@ void VLCkits::setVolume(int value)
 //进度
 void VLCkits::setPosition(int value)
 {
-    libvlc_media_player_set_position(_pmediaPlayer, value / 100.0);
+    libvlc_media_player_set_position(_pmediaPlayer, value / 1000.0);
+}
+
+void VLCkits::setRate(float rate)
+{
+    if (_pmediaPlayer) {
+        libvlc_media_player_set_rate(_pmediaPlayer, rate);
+    }
+}
+
+float VLCkits::getRate() const
+{
+    if (_pmediaPlayer) {
+        return libvlc_media_player_get_rate(_pmediaPlayer);
+    }
+    return 1.0f;
 }
 
 void VLCkits::onTimerUpdate()

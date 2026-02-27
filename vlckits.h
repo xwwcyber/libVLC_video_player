@@ -38,6 +38,8 @@ public:
     void stop();//停止
     void setVolume(int value);//设置音量
     void setPosition(int value);//设置进度
+    void setRate(float rate);//设置倍速
+    float getRate() const;//获取当前倍速
 
     //可以让外界访问私有数据成员
     libvlc_media_player_t * mediaPlayer() const { return _pmediaPlayer; }

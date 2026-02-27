@@ -18,6 +18,7 @@
 #include <QRandomGenerator>
 #include <QPainter>
 #include <QMessageBox>
+#include <QElapsedTimer>
 
 
 class VLCWidget : public CFramelessWidget
@@ -52,7 +53,13 @@ protected:
     }
 
     void mouseMoveEvent(QMouseEvent *event) override {
-        if(mousePressed && (event->buttons() & Qt::LeftButton)) {
+        if (this->isFullScreen()) {
+            if (m_fullscreenEnterTime.elapsed() < 500) return;
+            setCursor(Qt::ArrowCursor);
+            m_titleBar->show();
+            m_controlBar->show();
+            m_hideTimer->start();
+        } else if (mousePressed && (event->buttons() & Qt::LeftButton)) {
             move(event->globalPos() - dragPosition);
         }
     }
@@ -92,6 +99,8 @@ private:
     QPushButton *m_maximizeBtn;
     QPushButton *m_closeBtn;
 
+    QWidget *m_titleBar;    // 标题栏容器
+    QWidget *m_controlBar;  // 底部控制栏容器
 
     QStringList m_mediaList;        // 存储文件路径列表
     int m_currentIndex = -1;        // 当前播放的索引
@@ -112,6 +121,13 @@ private:
     VLCkits::LoopMode m_currentLoopMode = VLCkits::LoopAll; // 当前循环模式
     void setLoopMode(VLCkits::LoopMode mode); // 设置循环模式
     void updateLoopModeDisplay();//更新循环模式
+    QPushButton *m_loopBtn;        // 循环模式按钮
+
+    QPushButton *m_speedBtn;       // 倍速按钮
+    float m_currentSpeed = 1.0f;   // 当前倍速值
+
+    QTimer *m_hideTimer;           // 全屏自动隐藏定时器
+    QElapsedTimer m_fullscreenEnterTime; // 进入全屏时刻，防抖用
 
 
 
