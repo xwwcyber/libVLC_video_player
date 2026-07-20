@@ -1,0 +1,66 @@
+flowchart TB
+    subgraph ENTRY["入口层"]
+        MAIN["main.cpp<br/>QApplication + VLCWidget.show()"]
+    end
+
+    subgraph UI["交互与界面层 (VLCWidget)"]
+        direction TB
+        VW["VLCWidget<br/>主窗口 / UI搭建 / 交互逻辑"]
+        PL["播放列表管理<br/>m_mediaList + m_currentIndex<br/>playNext / playPrevious / 循环模式"]
+        GUARD["SidePlaylistClickGuard<br/>侧边栏点击裁决状态机"]
+        EF["eventFilter<br/>视频区单击/双击/拖拽 + 悬浮层"]
+        PERSIST[("playlist.txt<br/>列表持久化")]
+    end
+
+    subgraph FRAME["窗口框架层 (CFramelessWidget)"]
+        CF["CFramelessWidget<br/>nativeEvent 拦截 WM_NCHITTEST<br/>无边框 + 边角拉伸"]
+    end
+
+    subgraph ENGINE["播放引擎封装层 (VLCkits)"]
+        direction TB
+        KITS["VLCkits : QObject<br/>open/play/pause/stop<br/>setVolume/setPosition/setRate"]
+        CB["vlc_callback (静态)<br/>进度/音量/结束事件"]
+        TIMER["QTimer 50ms<br/>进度轮询兜底"]
+    end
+
+    subgraph LIBVLC["第三方库 (libVLC 3.0.8)"]
+        VLC["libvlc_instance / media_player<br/>media / event_manager"]
+        HWND["原生 HWND 渲染<br/>set_hwnd(winId)"]
+    end
+
+    %% 继承关系
+    VW -. 继承 .-> CF
+
+    %% 入口
+    MAIN --> VW
+
+    %% UI 内部
+    VW --> PL
+    VW --> EF
+    EF --> GUARD
+    PL <--> PERSIST
+
+    %% 下行：用户操作 -> 引擎调用
+    VW -- "① 按钮/菜单点击<br/>调用槽函数" --> KITS
+    KITS -- "② libvlc_* API 调用" --> VLC
+    VLC -- "③ 解码并渲染到视频窗口" --> HWND
+    HWND -- "占据 m_videoWidget 原生窗口" --> VW
+
+    %% 上行：状态回报 -> 更新界面
+    VLC -- "④ 事件回调" --> CB
+    VLC -- "④ 状态轮询" --> TIMER
+    CB --> KITS
+    TIMER --> KITS
+    KITS -- "⑤ Qt 信号<br/>sigTimeSliderPos / sigTimeText<br/>sigVolumeSliderPos / mediaEndReached" --> VW
+
+    %% 样式
+    classDef engine fill:#1598e8,stroke:#0b5,color:#fff
+    classDef ui fill:#2d6a4f,stroke:#1b4332,color:#fff
+    classDef lib fill:#6c3483,stroke:#4a235a,color:#fff
+    classDef frame fill:#7d6608,stroke:#5b4a06,color:#fff
+    classDef store fill:#555,stroke:#333,color:#fff
+    class KITS,CB,TIMER engine
+    class VW,PL,GUARD,EF ui
+    class VLC,HWND lib
+    class CF frame
+    class PERSIST store

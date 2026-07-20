@@ -23,6 +23,7 @@ SOURCES += \
 
 HEADERS += \
     cframelesswidget.h \
+    sideplaylistclickguard.h \
     vlckits.h \
     vlcwidget.h
 

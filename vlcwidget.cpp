@@ -8,6 +8,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QGraphicsDropShadowEffect>
+#include <QApplication>
 
 
 void CALLBACK TimeProc(HWND hwnd,UINT msg, UINT_PTR id, DWORD time);
@@ -91,7 +92,17 @@ VLCWidget::VLCWidget(QWidget *parent)
     m_videoWidget->setStyleSheet("background-color: #202020;"); // 黑色背景
     m_videoWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     m_videoWidget->setMouseTracking(true);
+    m_videoWidget->installEventFilter(this);
     setMouseTracking(true);
+
+    m_pauseOverlay = new QLabel(m_videoWidget);
+    m_pauseOverlay->setFixedSize(80, 80);
+    m_pauseOverlay->setAlignment(Qt::AlignCenter);
+    m_pauseOverlay->setPixmap(QIcon(":/playctrlBar/pause.svg").pixmap(42, 42));
+    m_pauseOverlay->setStyleSheet(
+                "QLabel { background-color: rgba(0, 0, 0, 150); border-radius: 40px; }");
+    m_pauseOverlay->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_pauseOverlay->hide();
 
     // 全屏自动隐藏定时器
     m_hideTimer = new QTimer(this);
@@ -101,6 +112,8 @@ VLCWidget::VLCWidget(QWidget *parent)
         if (this->isFullScreen()) {
             m_titleBar->hide();
             m_controlBar->hide();
+            m_playlistWidget->hide();
+            m_sidePlaylistOverlay->hide();
             setCursor(Qt::BlankCursor);
         }
     });
@@ -126,6 +139,15 @@ VLCWidget::VLCWidget(QWidget *parent)
     bt6->setIcon(QIcon(":/playctrlBar/next.svg"));
     bt7->setIcon(QIcon(":/playctrlBar/fullscreen.svg"));
 
+    m_videoClickTimer = new QTimer(this);
+    m_videoClickTimer->setSingleShot(true);
+    m_videoClickTimer->setInterval(QApplication::doubleClickInterval());
+    connect(m_videoClickTimer, &QTimer::timeout, this, [this, bt2]() {
+        if (p && p->mediaPlayer()) {
+            bt2->click();
+        }
+    });
+
     //时间标签
     QLabel *timelab = new QLabel("00:00/00:00");
     timelab->setStyleSheet("QLabel {"
@@ -146,17 +168,35 @@ VLCWidget::VLCWidget(QWidget *parent)
     vslider->setValue(30); // 默认音量
     vslider->setFixedHeight(180);
     vslider->setFixedWidth(45);   // 显式设置滑块宽度（使其更宽）
-    vslider->setStyleSheet("QSlider::groove:vertical {"
-                           "    background: #555;"
-                           "    width: 8px;"
-                           "}"
-                           "QSlider::handle:vertical {"
-                           "    background: white;"
-                           "    height: 15px;"
-                           "    width: 18px;"  // 新增：手柄宽度设置
-                           "    margin: -8px 0;"
-                           "    border-radius: 12px;"
-                           "}");
+    vslider->setStyleSheet(
+                "QSlider::groove:vertical {"
+                "    background: #252a31;"
+                "    width: 6px;"
+                "    margin: 8px 0;"
+                "    border-radius: 3px;"
+                "}"
+                "QSlider::sub-page:vertical {"
+                "    background: #3b424c;"
+                "    width: 6px;"
+                "    border-radius: 3px;"
+                "}"
+                "QSlider::add-page:vertical {"
+                "    background: #1598e8;"
+                "    width: 6px;"
+                "    border-radius: 3px;"
+                "}"
+                "QSlider::handle:vertical {"
+                "    background: #f5f7fa;"
+                "    border: 2px solid #1598e8;"
+                "    height: 14px;"
+                "    width: 14px;"
+                "    margin: -5px -4px;"
+                "    border-radius: 7px;"
+                "}"
+                "QSlider::handle:vertical:hover {"
+                "    background: white;"
+                "    border-color: #65c4ff;"
+                "}");
 
     // 音量弹出窗口
     volumePopup = new QWidget(this);
@@ -164,7 +204,6 @@ VLCWidget::VLCWidget(QWidget *parent)
     volumePopup->setStyleSheet("background-color: rgba(50, 50, 50, 200); border-radius: 6px;");
     volumePopup->setWindowFlags(Qt::Popup | Qt::FramelessWindowHint);
     volumePopup->setAttribute(Qt::WA_TranslucentBackground);
-    volumePopup->installEventFilter(this); // 为音量弹出窗口安装事件过滤器
 
     QVBoxLayout *volumeLayout = new QVBoxLayout(volumePopup);
     // volumeLayout->setContentsMargins(5, 10, 5, 10);
@@ -208,14 +247,41 @@ VLCWidget::VLCWidget(QWidget *parent)
     m_playlistVisible = false;
     m_playlistWidget = new QListWidget(this);
     m_playlistWidget->setFixedWidth(200); // 设置播放列表宽度
-    m_playlistWidget->setStyleSheet("QListWidget { background-color: rgba(0, 0, 0, 180); color: white; }"
-                                    "QListWidget::item:selected { background-color: rgba(100, 100, 100, 200); }");
+    m_playlistWidget->setIconSize(QSize(18, 18));
+    m_playlistWidget->setStyleSheet(
+                "QListWidget { background-color: rgba(0, 0, 0, 180); color: white; }"
+                "QListWidget::item { padding: 5px 4px; }"
+                "QListWidget::item:selected { background-color: rgba(90, 90, 90, 220); }");
     m_playlistWidget->hide(); // 初始隐藏
 
     // 切换播放列表显示的按钮
     m_togglePlaylistBtn = new QPushButton(this);
     m_togglePlaylistBtn->setIcon(QIcon(":/playctrlBar/effect.svg"));
     m_togglePlaylistBtn->setStyleSheet("QPushButton { background-color: transparent; color: white; border: none; }");
+
+    m_sidePlaylistOverlay = new QWidget(this, Qt::Tool | Qt::FramelessWindowHint);
+    m_sidePlaylistOverlay->setAttribute(Qt::WA_TranslucentBackground);
+    m_sidePlaylistOverlay->setAttribute(Qt::WA_ShowWithoutActivating);
+    m_sidePlaylistOverlay->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+    m_sidePlaylistOverlay->setFixedSize(SidePlaylistClickGuard::hotZoneWidth(),
+                                        SidePlaylistClickGuard::hotZoneHeight());
+    m_sidePlaylistOverlay->setStyleSheet("QWidget { background: transparent; }");
+
+    m_sidePlaylistToggleBtn = new QPushButton("<", m_sidePlaylistOverlay);
+    m_sidePlaylistToggleBtn->setFixedSize(SidePlaylistClickGuard::hotZoneWidth(),
+                                          SidePlaylistClickGuard::hotZoneHeight());
+    m_sidePlaylistToggleBtn->setFlat(true);
+    m_sidePlaylistToggleBtn->setCursor(Qt::PointingHandCursor);
+    m_sidePlaylistToggleBtn->setStyleSheet(
+                "QPushButton {"
+                " background: transparent;"
+                " color: white;"
+                " border: 0px;"
+                " padding-right: 10px;"
+                " text-align: right;"
+                " font-size: 18px;"
+                "}");
+    m_sidePlaylistToggleBtn->setGeometry(m_sidePlaylistOverlay->rect());
 
     QHBoxLayout *mainhlayout = new QHBoxLayout;
     mainhlayout->addWidget(m_videoWidget,1);
@@ -328,8 +394,26 @@ VLCWidget::VLCWidget(QWidget *parent)
 
 
     //功能按钮
+    connect(bt2, &QPushButton::clicked, this, [this]() {
+        if (!p || !p->mediaPlayer()) {
+            return;
+        }
+
+        if (p->isPlaying()) {
+            m_pauseOverlay->show();
+            m_pauseOverlay->raise();
+        } else {
+            m_pauseOverlay->hide();
+        }
+    });
     connect(bt2, &QPushButton::clicked, p, &VLCkits::play);
+    connect(bt4, &QPushButton::clicked, this, [this]() {
+        m_pauseOverlay->hide();
+    });
     connect(bt4, &QPushButton::clicked, p, &VLCkits::stop);
+    connect(bt4, &QPushButton::clicked, this, [this]() {
+        updatePlaylist();
+    });
     connect(bt5, &QPushButton::clicked, this, &VLCWidget::playPrevious);  // 上一个
     connect(bt6, &QPushButton::clicked, this, &VLCWidget::playNext);      // 下一个
     connect(bt7, &QPushButton::clicked, this, &VLCWidget::toggleFullscreen);//全屏
@@ -385,9 +469,22 @@ VLCWidget::VLCWidget(QWidget *parent)
 
     //音量
     connect(vslider, &QSlider::valueChanged, p, &VLCkits::setVolume);
+    connect(volumeBtn, &QPushButton::clicked, this, [this]() {
+        const QPoint pos = volumeBtn->mapToGlobal(
+                    QPoint((volumeBtn->width() - volumePopup->width()) / 2,
+                           -volumePopup->height() - 4));
+        volumePopup->move(pos);
+        volumePopup->show();
+        vslider->setFocus();
+    });
 
     // 连接 VLCkits 的信号
     connect(p, &VLCkits::sigTimeSliderPos, pslider, &QSlider::setValue);
+    connect(p, &VLCkits::sigTimeSliderPos, this, [this](int) {
+        if (p->isPlaying()) {
+            m_pauseOverlay->hide();
+        }
+    });
     connect(p, &VLCkits::sigTimeText, timelab, &QLabel::setText);
     connect(p, &VLCkits::sigVolumeSliderPos, vslider, &QSlider::setValue);
 
@@ -407,6 +504,7 @@ VLCWidget::VLCWidget(QWidget *parent)
 
     // 连接播放列表按钮的信号
     connect(m_togglePlaylistBtn, &QPushButton::clicked, this, &VLCWidget::togglePlaylistVisibility);
+    connect(m_sidePlaylistToggleBtn, &QPushButton::clicked, this, &VLCWidget::togglePlaylistVisibility);
     // 连接播放列表的双击信号
     connect(m_playlistWidget, &QListWidget::itemDoubleClicked, this, &VLCWidget::onPlaylistItemDoubleClicked);
 
@@ -577,8 +675,8 @@ VLCWidget::VLCWidget(QWidget *parent)
 
 //----------------------------------------------------------------------------------------------
 
-    volumeBtn->installEventFilter(this);//添加事件过滤器
     pslider->installEventFilter(this);//进度条点击跳转
+    vslider->installEventFilter(this);//音量条点击定位
 
     loadPlaylist();//加载播放列表
 
@@ -696,6 +794,32 @@ VLCWidget::~VLCWidget()
 
 }
 
+void VLCWidget::moveEvent(QMoveEvent *event)
+{
+    CFramelessWidget::moveEvent(event);
+    updateSidePlaylistToggleButton();
+}
+
+void VLCWidget::showEvent(QShowEvent *event)
+{
+    CFramelessWidget::showEvent(event);
+
+    QTimer::singleShot(0, this, [this]() {
+        if (!isFullScreen()) {
+            restorePlaylistUi();
+        }
+    });
+}
+
+void VLCWidget::hideEvent(QHideEvent *event)
+{
+    if (m_sidePlaylistOverlay) {
+        m_sidePlaylistClickGuard.reset();
+        m_sidePlaylistOverlay->hide();
+    }
+    CFramelessWidget::hideEvent(event);
+}
+
 //鼠标双击进入全屏
 void VLCWidget::mouseDoubleClickEvent(QMouseEvent *event)
 {
@@ -706,10 +830,13 @@ void VLCWidget::mouseDoubleClickEvent(QMouseEvent *event)
         this->showNormal();
         m_titleBar->show();
         m_controlBar->show();
+        restorePlaylistUi();
     } else{
         this->showFullScreen();
         m_titleBar->hide();
         m_controlBar->hide();
+        m_playlistWidget->hide();
+        m_sidePlaylistOverlay->hide();
         m_fullscreenEnterTime.start();
         m_hideTimer->start();
     }
@@ -724,6 +851,7 @@ void VLCWidget::keyPressEvent(QKeyEvent *event)
         this->showNormal();
         m_titleBar->show();
         m_controlBar->show();
+        restorePlaylistUi();
     }
 }
 
@@ -758,40 +886,86 @@ void CALLBACK TimeProc(HWND hwnd,UINT msg, UINT_PTR id, DWORD time)
 //鼠标悬停音量按钮
 bool VLCWidget::eventFilter(QObject *obj, QEvent *event)
 {
-    if (obj == volumeBtn) {
-        if (event->type() == QEvent::Enter) {
-            // 鼠标进入：显示音量弹窗
-            QPoint pos = volumeBtn->mapToGlobal(QPoint(0, -volumePopup->height()));
-            volumePopup->move(pos);
-            volumePopup->show();
-            return true;
-        } else if (event->type() == QEvent::Leave) {
-            // 鼠标离开：延迟隐藏（防止滑动时消失）
-            QTimer::singleShot(500, this, [this]() {
-                if (!volumePopup->underMouse()) {
-                    volumePopup->hide();
+    if (obj == m_videoWidget) {
+        const bool isVideoMouseEvent = event->type() == QEvent::MouseButtonPress
+                || event->type() == QEvent::MouseMove
+                || event->type() == QEvent::MouseButtonDblClick
+                || event->type() == QEvent::MouseButtonRelease;
+
+        if (isVideoMouseEvent && m_sidePlaylistOverlay
+                && m_sidePlaylistOverlay->isVisible()) {
+            QMouseEvent *mouseEvent = static_cast<QMouseEvent*>(event);
+            const bool insideHotZone = m_sidePlaylistOverlay->frameGeometry()
+                    .contains(mouseEvent->globalPos());
+            const SidePlaylistClickGuard::Decision decision =
+                    m_sidePlaylistClickGuard.route(event->type(), mouseEvent->button(),
+                                                   insideHotZone);
+
+            if (decision.consume) {
+                m_videoClickTimer->stop();
+                m_ignoreNextVideoRelease = false;
+                m_videoPressActive = false;
+                m_videoDragged = false;
+
+                if (decision.togglePlaylist) {
+                    m_sidePlaylistToggleBtn->click();
                 }
-            });
-            return true;
+                return true;
+            }
+        }
+
+        if (event->type() == QEvent::MouseButtonPress) {
+            QMouseEvent *mouseEvent = static_cast<QMouseEvent*>(event);
+            if (mouseEvent->button() == Qt::LeftButton) {
+                m_videoPressGlobalPos = mouseEvent->globalPos();
+                m_videoPressActive = true;
+                m_videoDragged = false;
+            }
+        } else if (event->type() == QEvent::MouseMove) {
+            QMouseEvent *mouseEvent = static_cast<QMouseEvent*>(event);
+            if (m_videoPressActive && (mouseEvent->buttons() & Qt::LeftButton)
+                    && (mouseEvent->globalPos() - m_videoPressGlobalPos).manhattanLength()
+                       >= QApplication::startDragDistance()) {
+                m_videoDragged = true;
+            }
+        } else if (event->type() == QEvent::MouseButtonDblClick) {
+            QMouseEvent *mouseEvent = static_cast<QMouseEvent*>(event);
+            if (mouseEvent->button() == Qt::LeftButton) {
+                m_videoClickTimer->stop();
+                m_ignoreNextVideoRelease = true;
+                m_videoPressActive = false;
+                m_videoDragged = false;
+            }
+        } else if (event->type() == QEvent::MouseButtonRelease) {
+            QMouseEvent *mouseEvent = static_cast<QMouseEvent*>(event);
+            if (mouseEvent->button() == Qt::LeftButton) {
+                const bool isClick = m_videoPressActive && !m_videoDragged
+                        && (mouseEvent->globalPos() - m_videoPressGlobalPos).manhattanLength()
+                           < QApplication::startDragDistance();
+                m_videoPressActive = false;
+                m_videoDragged = false;
+
+                if (m_ignoreNextVideoRelease) {
+                    m_ignoreNextVideoRelease = false;
+                } else if (isClick && p && p->mediaPlayer()) {
+                    m_videoClickTimer->start();
+                }
+            }
         }
     }
 
-    // 处理滑块弹窗的悬停，防止立即消失
-    if (obj == volumePopup || obj == vslider) {
-        if (event->type() == QEvent::Enter) {
-            volumePopup->show(); // 保持显示
-            return true;
-        } else if (event->type() == QEvent::Leave) {
-            if (obj == volumePopup) {
-                QTimer::singleShot(500, this, [this]() {
-                    if (!volumePopup->underMouse()) {
-                        volumePopup->hide();
-                    }
-                });
-            }
-            return true;
+    // 点击音量条时直接跳转到对应音量
+    if (obj == vslider && event->type() == QEvent::MouseButtonPress) {
+        QMouseEvent *mouseEvent = static_cast<QMouseEvent*>(event);
+        if (mouseEvent->button() == Qt::LeftButton) {
+            const int value = QStyle::sliderValueFromPosition(
+                        vslider->minimum(), vslider->maximum(),
+                        vslider->height() - mouseEvent->y(), vslider->height());
+            vslider->setValue(value);
+            return false; // 让 QSlider 继续处理按下事件，支持拖动手柄
         }
     }
+
     // 进度条点击跳转
     if (obj->objectName() == "progressSlider" && event->type() == QEvent::MouseButtonPress) {
         QMouseEvent *mouseEvent = static_cast<QMouseEvent*>(event);
@@ -832,6 +1006,14 @@ void VLCWidget::resizeEvent(QResizeEvent *event)
 
         bt1->move(btnX, btnY);
     }
+
+    if (m_videoWidget && m_pauseOverlay) {
+        const int overlayX = (m_videoWidget->width() - m_pauseOverlay->width()) / 2;
+        const int overlayY = (m_videoWidget->height() - m_pauseOverlay->height()) / 2;
+        m_pauseOverlay->move(overlayX, overlayY);
+    }
+
+    updateSidePlaylistToggleButton();
 }
 
 void VLCWidget::toggleFullscreen()
@@ -842,10 +1024,13 @@ void VLCWidget::toggleFullscreen()
         this->showNormal();
         m_titleBar->show();
         m_controlBar->show();
+        restorePlaylistUi();
     } else {
         this->showFullScreen();
         m_titleBar->hide();
         m_controlBar->hide();
+        m_playlistWidget->hide();
+        m_sidePlaylistOverlay->hide();
         m_fullscreenEnterTime.start();
         m_hideTimer->start();
     }
@@ -857,6 +1042,36 @@ void VLCWidget::togglePlaylistVisibility()
 {
     m_playlistVisible = !m_playlistVisible;
     m_playlistWidget->setVisible(m_playlistVisible);
+    QTimer::singleShot(0, this, [this]() {
+        updateSidePlaylistToggleButton();
+    });
+}
+
+void VLCWidget::updateSidePlaylistToggleButton()
+{
+    if (!m_sidePlaylistOverlay || !m_sidePlaylistToggleBtn || !m_videoWidget) {
+        return;
+    }
+
+    m_sidePlaylistToggleBtn->setText(m_playlistVisible ? ">" : "<");
+    m_sidePlaylistToggleBtn->setToolTip(m_playlistVisible ? "收起播放列表" : "打开播放列表");
+
+    const int x = m_videoWidget->width() - m_sidePlaylistOverlay->width();
+    const int y = (m_videoWidget->height() - m_sidePlaylistToggleBtn->height()) / 2;
+    m_sidePlaylistOverlay->move(m_videoWidget->mapToGlobal(QPoint(x, y)));
+    m_sidePlaylistOverlay->raise();
+}
+
+void VLCWidget::restorePlaylistUi()
+{
+    if (m_playlistVisible) {
+        m_playlistWidget->show();
+    }
+    updateSidePlaylistToggleButton();
+    if (isVisible() && !isMinimized()) {
+        m_sidePlaylistOverlay->show();
+        m_sidePlaylistOverlay->raise();
+    }
 }
 
 // 双击播放列表项处理
@@ -868,32 +1083,61 @@ void VLCWidget::onPlaylistItemDoubleClicked(QListWidgetItem *item)
         p->open(m_videoWidget, m_mediaList[m_currentIndex]);
         updateCurrentFileName();
         bt1->hide();
+        updatePlaylist();
     }
 }
 
 // 更新播放列表显示
 void VLCWidget::updatePlaylist()
 {
+    QStringList selectedPaths;
+    for (QListWidgetItem *selectedItem : m_playlistWidget->selectedItems()) {
+        const QString path = selectedItem->data(Qt::UserRole).toString();
+        if (!path.isEmpty()) {
+            selectedPaths.append(path);
+        }
+    }
+
     m_playlistWidget->clear();
 
-//    if (m_mediaList.isEmpty()) {
-//        // 添加提示信息
-//        QListWidgetItem *item = new QListWidgetItem("播放列表为空");
-//        item->setFlags(item->flags() & ~Qt::ItemIsEnabled); // 禁用项
-//        item->setForeground(Qt::gray); // 灰色文本
-//        m_playlistWidget->addItem(item);
-//        return;
-//    }
+    bool hasActiveMedia = false;
+    if (p && p->mediaPlayer()) {
+        const libvlc_state_t state = libvlc_media_player_get_state(p->mediaPlayer());
+        hasActiveMedia = state != libvlc_Stopped
+                && state != libvlc_Ended
+                && state != libvlc_Error;
+    }
+
+    QListWidgetItem *currentPlaybackItem = nullptr;
 
     for (int i = 0; i < m_mediaList.size(); ++i) {
         QFileInfo fileInfo(m_mediaList[i]);
         QString displayText = QString("%1. %2").arg(i + 1).arg(fileInfo.fileName());
 
         QListWidgetItem *item = new QListWidgetItem(displayText);
-        if (i == m_currentIndex) {
-            item->setBackground(QColor(100, 100, 100, 200)); // 当前播放项高亮
+        item->setData(Qt::UserRole, m_mediaList[i]);
+        item->setToolTip(m_mediaList[i]);
+
+        if (hasActiveMedia && i == m_currentIndex) {
+            QFont currentFont = item->font();
+            currentFont.setBold(true);
+            item->setFont(currentFont);
+            item->setIcon(QIcon(":/playctrlBar/play.svg"));
+            item->setBackground(QColor(35, 92, 132, 220));
+            item->setForeground(Qt::white);
+            currentPlaybackItem = item;
         }
+
         m_playlistWidget->addItem(item);
+
+        if (selectedPaths.contains(m_mediaList[i])) {
+            item->setSelected(true);
+        }
+    }
+
+    if (currentPlaybackItem) {
+        m_playlistWidget->scrollToItem(currentPlaybackItem,
+                                       QAbstractItemView::PositionAtCenter);
     }
 
     // 保存播放列表到文件
@@ -1095,6 +1339,9 @@ void VLCWidget::showPlaylist()
 
 void VLCWidget::closeEvent(QCloseEvent *event)
 {
+    m_sidePlaylistClickGuard.reset();
+    m_sidePlaylistOverlay->hide();
+
     // 清空播放列表
     m_mediaList.clear();
     m_currentIndex = -1;
@@ -1121,6 +1368,7 @@ void VLCWidget::onMediaEndReached()
     case VLCkits::LoopOne:
         // 单曲循环：重新播放当前视频
         p->open(m_videoWidget, m_mediaList[m_currentIndex]);
+        updatePlaylist();
         break;
 
     case VLCkits::LoopAll:
@@ -1131,6 +1379,7 @@ void VLCWidget::onMediaEndReached()
     case VLCkits::NoLoop:
         // 不循环：停止播放
         p->stop();
+        updatePlaylist();
         break;
     case VLCkits::Random:
         // 随机播放：随机选择一个视频
@@ -1143,6 +1392,7 @@ void VLCWidget::onMediaEndReached()
             m_currentIndex = newIndex;
         }
         p->open(m_videoWidget, m_mediaList[m_currentIndex]);
+        updatePlaylist();
         break;
     }
 }
@@ -1233,6 +1483,7 @@ void VLCWidget::deleteSelectedItems()
             m_currentIndex = 0;
         }
         p->open(m_videoWidget, m_mediaList[m_currentIndex]);
+        updatePlaylist();
 
         // 恢复播放状态
         if (wasPlaying) {

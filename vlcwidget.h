@@ -6,6 +6,7 @@
 #include "vlckits.h"
 #include "windows.h"
 #include "cframelesswidget.h"
+#include "sideplaylistclickguard.h"
 
 #include <QPushButton>
 #include <QEvent>
@@ -19,6 +20,9 @@
 #include <QPainter>
 #include <QMessageBox>
 #include <QElapsedTimer>
+#include <QMoveEvent>
+#include <QShowEvent>
+#include <QHideEvent>
 
 
 class VLCWidget : public CFramelessWidget
@@ -38,6 +42,7 @@ public:
     void playNext();
 
     void resizeEvent(QResizeEvent *event) override;
+    void moveEvent(QMoveEvent *event) override;
     void toggleFullscreen();
 
     void openFile();
@@ -58,6 +63,7 @@ protected:
             setCursor(Qt::ArrowCursor);
             m_titleBar->show();
             m_controlBar->show();
+            restorePlaylistUi();
             m_hideTimer->start();
         } else if (mousePressed && (event->buttons() & Qt::LeftButton)) {
             move(event->globalPos() - dragPosition);
@@ -70,6 +76,8 @@ protected:
     }
 
     void closeEvent(QCloseEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 
 private slots:
@@ -86,6 +94,12 @@ private:
     qint64 _durationSec = 0;
 
     QWidget *m_videoWidget;
+    QLabel *m_pauseOverlay = nullptr;
+    QTimer *m_videoClickTimer = nullptr;
+    bool m_ignoreNextVideoRelease = false;
+    QPoint m_videoPressGlobalPos;
+    bool m_videoPressActive = false;
+    bool m_videoDragged = false;
     VLCkits * p;
 
     UINT_PTR m_timerId;
@@ -113,10 +127,15 @@ private:
     // 播放列表相关
     QListWidget *m_playlistWidget; // 播放列表控件
     QPushButton *m_togglePlaylistBtn; // 切换播放列表按钮
+    QWidget *m_sidePlaylistOverlay = nullptr; // 覆盖原生视频窗口的透明悬浮层
+    QPushButton *m_sidePlaylistToggleBtn = nullptr; // 视频区右侧播放列表按钮
+    SidePlaylistClickGuard m_sidePlaylistClickGuard;
     bool m_playlistVisible; // 播放列表是否可见
     void updatePlaylist(); // 更新播放列表显示
     void savePlaylist(); // 保存播放列表到文件
     void loadPlaylist(); // 从文件加载播放列表
+    void updateSidePlaylistToggleButton();
+    void restorePlaylistUi();
 
     VLCkits::LoopMode m_currentLoopMode = VLCkits::LoopAll; // 当前循环模式
     void setLoopMode(VLCkits::LoopMode mode); // 设置循环模式
